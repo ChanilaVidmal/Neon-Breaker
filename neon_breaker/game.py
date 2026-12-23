@@ -36,8 +36,10 @@ from .config import (
     POWERUP_SIZE,
     POWERUP_WEIGHTS,
     SLOW_FACTOR,
+    TITLE,
     TOAST_DURATION,
     TRAIL_LENGTH,
+    VERSION,
     WIDTH,
     State,
     ball_speed_for_level,
@@ -58,6 +60,17 @@ LOSS_MARGIN = 24.0
 MAX_PARTICLES = 650
 INITIALS_CHARS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
 CONFETTI_COLORS = ("cyan", "magenta", "yellow", "lime", "purple", "orange")
+
+
+def display_flags(fullscreen: bool) -> int:
+    """Return the SDL display flags for windowed or fullscreen play.
+
+    SDL cannot combine RESIZABLE with FULLSCREEN while using a scaled
+    renderer, so the two modes use separate flag sets.
+    """
+    if fullscreen:
+        return pygame.SCALED | pygame.FULLSCREEN
+    return pygame.SCALED | pygame.RESIZABLE
 
 
 class Game(RenderMixin, ScreensMixin):
@@ -147,16 +160,40 @@ class Game(RenderMixin, ScreensMixin):
 
         self.enter_title(reload_scores=False)
 
+    def _set_display_mode(self, flags: int) -> pygame.Surface:
+        try:
+            return pygame.display.set_mode((WIDTH, HEIGHT), flags)
+        except pygame.error:
+            # SDL's scaled renderer on Windows can fail when leaving fullscreen.
+            # Recreating the display subsystem fixes the next set_mode call.
+            pygame.display.quit()
+            pygame.display.init()
+            return pygame.display.set_mode((WIDTH, HEIGHT), flags)
+
     def _apply_display_mode(self) -> None:
         if not self.managed_display:
             return
-        flags = pygame.SCALED | pygame.RESIZABLE
-        if self.settings.fullscreen:
-            flags |= pygame.FULLSCREEN
+        flags = display_flags(self.settings.fullscreen)
         try:
-            self.screen = pygame.display.set_mode((WIDTH, HEIGHT), flags)
+            self.screen = self._set_display_mode(flags)
         except pygame.error:
-            self.screen = pygame.display.set_mode((WIDTH, HEIGHT))
+            if self.settings.fullscreen:
+                # Fullscreen can fail on machines without a usable display mode.
+                self.settings.fullscreen = False
+                self._save_settings()
+                if hasattr(self, "toast"):
+                    self._show_toast("FULLSCREEN UNAVAILABLE")
+                self.screen = self._set_display_mode(display_flags(False))
+            else:
+                self.screen = pygame.display.set_mode((WIDTH, HEIGHT))
+        self._apply_window_identity()
+
+    def _apply_window_identity(self) -> None:
+        try:
+            pygame.display.set_caption(f"{TITLE}  v{VERSION}")
+            pygame.display.set_icon(art.make_app_icon())
+        except pygame.error:
+            pass
 
     def _apply_audio_settings(self) -> None:
         self.audio.set_volumes(self.settings.music_volume, self.settings.sfx_volume)
@@ -588,12 +625,15 @@ class Game(RenderMixin, ScreensMixin):
         return muted
 
     def toggle_fullscreen(self, show_toast: bool = True) -> bool:
-        self.settings.fullscreen = not self.settings.fullscreen
-        if self.managed_display:
-            self._apply_display_mode()
+        previous = self.settings.fullscreen
+        self.settings.fullscreen = not previous
+        self._apply_display_mode()
         self._save_settings()
         if show_toast:
-            self._show_toast("FULLSCREEN ON" if self.settings.fullscreen else "FULLSCREEN OFF")
+            if self.settings.fullscreen:
+                self._show_toast("FULLSCREEN ON")
+            elif previous or not self.managed_display:
+                self._show_toast("FULLSCREEN OFF")
         return self.settings.fullscreen
 
     def _show_toast(self, text: str) -> None:

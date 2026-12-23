@@ -159,7 +159,9 @@ PyInstaller 6.22.3 is only needed for builds. Install `requirements-build.txt` a
 
 It creates `dist/NeonBreaker.exe` and `dist/NeonBreaker-v<version>-windows-x64.zip`. The zip contains the exe, a short `README.txt`, and the MIT `LICENSE`. Packaged builds save scores beside the exe.
 
-Pushing a `v*` tag runs `.github/workflows/release.yml`, which tests the project, builds the zip, and attaches it to the GitHub Release. Set `RELEASE_VERSION` to override the version from `neon_breaker/version.py`.
+Pushing a `v*` tag runs `.github/workflows/release.yml`. The workflow checks that the tag matches `neon_breaker/version.py`, runs Ruff and pytest, builds the zip, smoke-tests the exe with dummy drivers, creates `SHA256SUMS.txt`, uploads the workflow artifact, and attaches the zip and checksum file to the GitHub Release.
+
+CI runs the same lint, dependency, and test checks on Ubuntu and Windows for every push to `main` and every pull request. Dependabot checks GitHub Actions and Python requirements monthly.
 
 ## Tests
 
@@ -198,9 +200,10 @@ Copyright (c) 2026 Chanila Vidmal Wijayasundara.
 .
 ├── .github/
 │   ├── FUNDING.yml         # Ko-fi sponsor link
+│   ├── dependabot.yml      # monthly Actions and pip updates
 │   └── workflows/
 │       ├── ci.yml          # lint and tests on push and pull request
-│       └── release.yml     # builds and attaches the zip on v* tags
+│       └── release.yml     # tests, builds, and publishes on v* tags
 ├── LICENSE                 # MIT License
 ├── main.py                 # starts the game
 ├── neon_breaker/
@@ -224,7 +227,8 @@ Copyright (c) 2026 Chanila Vidmal Wijayasundara.
 │   ├── capture_screens.py  # renders the screenshot images
 │   ├── make_icon.py        # creates neon_breaker.ico
 │   ├── neon_breaker.ico    # Windows application icon
-│   └── README.txt          # readme bundled in the release zip
+│   ├── README.txt          # readme bundled in the release zip
+│   └── smoke_exe.py        # headless exe smoke test for release builds
 ├── tests/
 ├── screenshots/
 ├── requirements.txt        # pygame

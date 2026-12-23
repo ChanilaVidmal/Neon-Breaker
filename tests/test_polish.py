@@ -9,7 +9,7 @@ import pytest
 
 from conftest import click_event, key_event, motion_event
 from neon_breaker.config import HEIGHT, PADDLE_WIDTH, WIDTH, State
-from neon_breaker.game import Game
+from neon_breaker.game import Game, display_flags
 from neon_breaker.input import (
     AXIS_DEADZONE,
     GAMEPAD_BUTTON_A,
@@ -381,16 +381,20 @@ def test_managed_display_flags_follow_fullscreen_setting(monkeypatch, tmp_path, 
         audio_enabled=False,
         seed=3,
     )
-    base_flags = pygame.SCALED | pygame.RESIZABLE
+    windowed_flags = display_flags(False)
+    fullscreen_flags = display_flags(True)
+    assert windowed_flags == pygame.SCALED | pygame.RESIZABLE
+    assert fullscreen_flags == pygame.SCALED | pygame.FULLSCREEN
+    assert not fullscreen_flags & pygame.RESIZABLE
     assert game.managed_display is True
-    assert calls[0] == ((WIDTH, HEIGHT), base_flags)
+    assert calls[0] == ((WIDTH, HEIGHT), windowed_flags)
 
     game.toggle_fullscreen()
-    assert calls[-1] == ((WIDTH, HEIGHT), base_flags | pygame.FULLSCREEN)
+    assert calls[-1] == ((WIDTH, HEIGHT), fullscreen_flags)
     assert Settings.load(settings_file).fullscreen is True
 
     game.toggle_fullscreen()
-    assert calls[-1] == ((WIDTH, HEIGHT), base_flags)
+    assert calls[-1] == ((WIDTH, HEIGHT), windowed_flags)
     assert Settings.load(settings_file).fullscreen is False
 
     # A saved fullscreen preference is applied on startup.
@@ -403,7 +407,75 @@ def test_managed_display_flags_follow_fullscreen_setting(monkeypatch, tmp_path, 
         audio_enabled=False,
         seed=3,
     )
-    assert calls[0] == ((WIDTH, HEIGHT), base_flags | pygame.FULLSCREEN)
+    assert calls[0] == ((WIDTH, HEIGHT), fullscreen_flags)
+
+
+def test_settings_fullscreen_row_applies_fullscreen_flags(monkeypatch, tmp_path, screen):
+    calls: list[int] = []
+
+    def fake_set_mode(size: tuple[int, int], flags: int = 0, *args, **kwargs):
+        calls.append(flags)
+        return screen
+
+    monkeypatch.setattr(pygame.display, "set_mode", fake_set_mode)
+    settings_file = tmp_path / "settings.json"
+    game = Game(
+        screen=None,
+        scores_path=tmp_path / "scores.json",
+        settings_path=settings_file,
+        audio_enabled=False,
+        seed=3,
+    )
+    assert calls[-1] == display_flags(False)
+
+    game.handle_event(key_event(pygame.K_s))
+    assert game.settings_open and game.settings_index == 0
+    for _ in range(3):
+        game.handle_event(key_event(pygame.K_DOWN))
+    assert game.settings_index == 3
+    game.handle_event(key_event(pygame.K_RIGHT))
+    assert game.settings.fullscreen is True
+    assert calls[-1] == display_flags(True)
+    assert Settings.load(settings_file).fullscreen is True
+    assert game.settings_open and game.state == State.TITLE
+
+    game.handle_event(key_event(pygame.K_LEFT))
+    assert game.settings.fullscreen is False
+    assert calls[-1] == display_flags(False)
+    assert Settings.load(settings_file).fullscreen is False
+
+
+def test_fullscreen_failure_reverts_to_windowed_mode(monkeypatch, tmp_path, screen):
+    calls: list[int] = []
+
+    def fake_set_mode(size: tuple[int, int], flags: int = 0, *args, **kwargs):
+        calls.append(flags)
+        if flags & pygame.FULLSCREEN:
+            raise pygame.error("simulated fullscreen failure")
+        return screen
+
+    monkeypatch.setattr(pygame.display, "set_mode", fake_set_mode)
+    settings_file = tmp_path / "settings.json"
+    Settings(fullscreen=True).save(settings_file)
+    game = Game(
+        screen=None,
+        scores_path=tmp_path / "scores.json",
+        settings_path=settings_file,
+        audio_enabled=False,
+        seed=3,
+    )
+    # The first fullscreen attempt fails, SDL is restarted, fullscreen fails
+    # again, then the game falls back to the windowed scaled flags.
+    assert calls == [display_flags(True), display_flags(True), display_flags(False)]
+    assert game.settings.fullscreen is False
+    assert Settings.load(settings_file).fullscreen is False
+
+    calls.clear()
+    game.handle_event(key_event(pygame.K_F11))
+    assert calls == [display_flags(True), display_flags(True), display_flags(False)]
+    assert game.settings.fullscreen is False
+    assert game.toast == "FULLSCREEN UNAVAILABLE"
+    assert Settings.load(settings_file).fullscreen is False
 
 
 def test_screen_shake_toggle_persists_and_disables_shake(started):

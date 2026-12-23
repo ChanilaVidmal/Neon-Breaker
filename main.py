@@ -13,8 +13,6 @@ os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 
 import pygame  # noqa: E402
 
-from neon_breaker import art  # noqa: E402
-from neon_breaker.config import TITLE, VERSION  # noqa: E402
 from neon_breaker.game import Game  # noqa: E402
 
 
@@ -23,13 +21,7 @@ def main() -> None:
     pygame.mixer.pre_init(44100, -16, 1, 512)
     pygame.init()
     try:
-        game = Game()
-        pygame.display.set_caption(f"{TITLE}  v{VERSION}")
-        try:
-            pygame.display.set_icon(art.make_app_icon())
-        except pygame.error:
-            pass
-        game.run()
+        Game().run()
     finally:
         pygame.quit()
 
