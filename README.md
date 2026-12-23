@@ -20,7 +20,7 @@ Windows users can grab the latest build from the [Releases page](https://github.
 
 The exe is not code-signed, so Windows SmartScreen may warn you the first time. Choose "More info" and then "Run anyway" if you trust the download.
 
-Scores are saved to `highscores.json` in the same folder as the exe.
+Scores are saved to `highscores.json` in the same folder as the exe. Each difficulty mode has its own top-five board.
 
 ## Run from source
 
@@ -56,6 +56,7 @@ To run the tests, install the dev requirements instead:
 | --- | --- | --- |
 | Anywhere | `M` | Toggle sound (while typing initials, `M` types the letter M) |
 | Anywhere | `F11` | Toggle fullscreen |
+| Title | `A` / `D` or Left / Right, or click a tab | Change difficulty mode |
 | Title | `Enter`, `Space`, or left click | Start a run |
 | Title | `S` | Open settings |
 | Title | `Esc` | Quit |
@@ -84,11 +85,32 @@ Open Settings with `S` from the title screen or while paused. Changes apply imme
 - Fullscreen on or off (also toggled with `F11`)
 - Screen shake on or off
 
-A connected gamepad works automatically: left stick or D-pad moves the paddle, `A` launches and confirms, `Start` pauses, and `B` goes back.
+The last selected difficulty mode is remembered too.
+
+A connected gamepad works automatically: left stick or D-pad moves the paddle and switches mode on the title screen, `A` launches and confirms, `Start` pauses, and `B` goes back.
+
+## Difficulty modes
+
+Pick Casual, Standard, or Hard on the title screen. Each mode keeps its own Hall of Fame, and the mode is locked in once a run starts.
+
+| Setting | Casual | Standard | Hard |
+| --- | --- | --- | --- |
+| Starting lives | 4 | 3 | 2 |
+| Maximum lives | 5 | 5 | 5 |
+| Paddle width | 144 px | 124 px | 108 px |
+| Wide paddle width | 204 px | 184 px | 160 px |
+| Starting ball speed | 390 px/s | 430 px/s | 470 px/s |
+| Speed gained per level | 26 px/s | 32 px/s | 36 px/s |
+| Speed cap | 550 px/s | 610 px/s | 660 px/s |
+| Power-up drop chance | 24% | 20% | 18% |
+
+![Casual difficulty](screenshots/gameplay_casual.png)
+
+![Hard difficulty](screenshots/gameplay_hard.png)
 
 ## How it plays
 
-You start with 3 lives. Clear every brick to finish a level.
+On Standard you start with 3 lives. Clear every brick to finish a level.
 
 The ball bounces off the paddle at an angle based on where it lands. Center hits go mostly straight up and edge hits go out to the side. Moving the paddle when you hit the ball adds a little extra spin to the bounce.
 
@@ -98,11 +120,11 @@ Gold bricks have 2 HP and silver bricks have 3 HP. Small dots on the brick show 
 
 Finishing a level gives a bonus of 500 x level plus 100 for each life you still have.
 
-Ball speed starts at 430 px/s. It goes up by 32 px/s each level and stops at 610 px/s. After the fifth layout the levels loop, with tougher gold and silver bricks and more points per brick.
+On Standard, ball speed starts at 430 px/s. It goes up by 32 px/s each level and stops at 610 px/s. After the tenth layout the levels loop, with tougher gold and silver bricks and more points per brick. The table above shows the speed and drop-rate values for the other modes.
 
 ### Power-ups
 
-Broken bricks have a 20% chance to drop a power-up, except for the last brick in a level. Catch it with the paddle to activate it.
+Broken bricks have a chance to drop a power-up, except for the last brick in a level. The chance depends on the mode: 24% on Casual, 20% on Standard, and 18% on Hard. Catch it with the paddle to activate it.
 
 - Wide paddle: makes the paddle 184 px wide for 12 seconds.
 - Slow motion: slows all balls to 68% speed for 12 seconds.
@@ -118,6 +140,13 @@ Catching a timed power-up again resets its timer. Losing a life clears active ef
 3. Heart of Neon (58 bricks)
 4. Butterfly Effect (56 bricks)
 5. Final Fortress (52 bricks)
+6. Chrome Garden (50 bricks)
+7. Solar Flux (52 bricks)
+8. Prism Maze (48 bricks)
+9. Event Horizon (58 bricks)
+10. Titan Core (46 bricks)
+
+After level 10, the layouts repeat with extra tough-brick health and 25% more brick points per loop.
 
 ## Building a Windows exe
 
@@ -141,7 +170,7 @@ The test suite runs without opening a window. It uses SDL's dummy video and audi
 .\.venv\Scripts\python.exe -m ruff check .
 ```
 
-It covers collisions, scoring and combos, power-ups, life loss, level progression, the leaderboard file, settings, audio generation, menus, and a short bot-played session. GitHub Actions runs the same checks on Ubuntu and Windows for every push and pull request.
+It covers collisions, scoring and combos, power-ups, life loss, all 10 levels, difficulty modes, per-mode leaderboards with legacy migration, settings, audio generation, menus, and a short bot-played session. GitHub Actions runs the same checks on Ubuntu and Windows for every push and pull request.
 
 ## Screenshots
 
@@ -151,7 +180,7 @@ The screenshots in `screenshots/` are rendered straight from the game:
 .\.venv\Scripts\python.exe packaging\capture_screens.py
 ```
 
-That writes `title.png`, `settings.png`, `gameplay.png`, `level_clear.png`, `highscore_entry.png`, `game_over.png`, and `paused.png`. The exe icon is generated with `packaging/make_icon.py`.
+That writes `title.png`, `title_casual.png`, `title_hard.png`, `settings.png`, `gameplay.png`, `gameplay_casual.png`, `gameplay_hard.png`, `level_clear.png`, `highscore_entry.png`, `game_over.png`, and `paused.png`. The exe icon is generated with `packaging/make_icon.py`.
 
 ## Support
 
@@ -178,7 +207,8 @@ Copyright (c) 2026 Chanila Vidmal Wijayasundara.
 │   ├── config.py           # constants, colors, brick types
 │   ├── entities.py         # paddle, ball, brick, power-up, particles
 │   ├── physics.py          # circle/rectangle collision helpers
-│   ├── levels.py           # brick layouts and level scaling
+│   ├── levels.py           # ten brick layouts and loop scaling
+│   ├── modes.py            # Casual, Standard, and Hard rules
 │   ├── paths.py            # data file locations
 │   ├── input.py            # gamepad detection and mappings
 │   ├── scores.py           # leaderboard file handling
@@ -206,6 +236,6 @@ Copyright (c) 2026 Chanila Vidmal Wijayasundara.
 
 ## Notes
 
-- Scores are saved to `highscores.json` in the project folder when running from source. Settings are saved to `settings.json`. Both are ignored by git.
+- Scores are saved to `highscores.json` in the project folder when running from source. Each difficulty mode has its own top-five board. Older single-board files load into Standard and are saved in the new format on the next high score. Settings are saved to `settings.json`. Both files are ignored by git.
 - If audio fails to start, the game runs without sound. The `M` key still toggles the mute setting.
 - The logical window is 960x720 at 60 FPS, scaled to fit fullscreen or resized windows.

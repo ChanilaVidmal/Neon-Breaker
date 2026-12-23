@@ -17,13 +17,32 @@ Restart while paused: R
 Back to title while paused: T
 Mute: M
 
+On the title screen, change difficulty with A / D, Left / Right, a
+gamepad D-pad, or by clicking a mode tab.
+
 Gamepad: left stick or D-pad moves, A launches and confirms,
 Start pauses, and B goes back.
 
 
+Difficulty modes
+----------------
+Each mode keeps its own top-five Hall of Fame.
+
+             Casual    Standard    Hard
+Lives           4          3         2
+Paddle       144 px     124 px    108 px
+Wide paddle  204 px     184 px    160 px
+Ball speed   390 px/s   430 px/s  470 px/s
+Per level    +26 px/s   +32 px/s  +36 px/s
+Speed cap    550 px/s   610 px/s  660 px/s
+Power-up     24%        20%       18%
+
+Maximum lives is 5 in every mode. The last selected mode is remembered.
+
+
 How to play
 -----------
-Clear every brick to finish a level. You start with 3 lives.
+Clear every brick to finish a level.
 
 Hitting bricks without touching the paddle builds a combo, up to x8.
 Touching the paddle or losing a ball resets it.
@@ -32,14 +51,14 @@ Gold bricks take 2 hits and silver bricks take 3. The dots on a brick
 show how many hits are left.
 
 Catch falling capsules for power-ups:
-  Wide paddle: 184 px wide for 12 seconds
+  Wide paddle: wider paddle for 12 seconds
   Slow motion: 68% ball speed for 12 seconds
   Multiball: adds two balls, up to six
   Extra life: adds one life, up to five
 
-There are five levels. After that they loop with tougher bricks and
-faster balls. Finishing a level gives 500 x level plus 100 for each
-life you have left.
+There are ten levels. After the tenth they loop with tougher bricks
+and faster balls. Finishing a level gives 500 x level plus 100 for
+each life you have left.
 
 Scores are saved to highscores.json in the same folder as the exe.
 Settings are saved to settings.json in the same folder. The title

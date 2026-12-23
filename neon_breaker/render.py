@@ -170,7 +170,7 @@ class RenderMixin:
 
         art.draw_text(
             scene,
-            f"LEVEL {self.level:02d}",
+            f"LEVEL {self.level:02d}  /  {self.rules.label}",
             level_font,
             "cyan",
             (WIDTH / 2, 15),

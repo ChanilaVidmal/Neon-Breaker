@@ -75,6 +75,66 @@ LAYOUTS: list[dict[str, object]] = [
             "...pppppp...",
         ],
     },
+    {
+        "name": "Chrome Garden",
+        "rows": [
+            "..cc.cc.cc..",
+            ".llll..llll.",
+            "ll.yyyyyy.ll",
+            "pp..THHT..pp",
+            "..bbbbbbbb..",
+            "...oooooo...",
+            "....mmmm....",
+        ],
+    },
+    {
+        "name": "Solar Flux",
+        "rows": [
+            "...yyyyyy...",
+            ".yy.oooo.yy.",
+            "yy..TTTT..yy",
+            "oo.T.HH.T.oo",
+            "yy..TTTT..yy",
+            ".yy.oooo.yy.",
+            "...yyyyyy...",
+        ],
+    },
+    {
+        "name": "Prism Maze",
+        "rows": [
+            "cc.mm..mm.cc",
+            "c..mm..mm..c",
+            "..ppp..ppp..",
+            "yy..HHHH..yy",
+            "..ppp..ppp..",
+            "c..mm..mm..c",
+            "cc.mm..mm.cc",
+        ],
+    },
+    {
+        "name": "Event Horizon",
+        "rows": [
+            "llllllllllll",
+            "l..........l",
+            "l.oooooooo.l",
+            "l.oTTHHTTo.l",
+            "l.oooooooo.l",
+            "l..........l",
+            "llllllllllll",
+        ],
+    },
+    {
+        "name": "Titan Core",
+        "rows": [
+            "HH........HH",
+            ".HH.TTTT.HH.",
+            "..TT.HH.TT..",
+            "oo.TTHHTT.oo",
+            "..TT.HH.TT..",
+            ".HH.TTTT.HH.",
+            "TT........TT",
+        ],
+    },
 ]
 
 _ROMAN = {1: "", 2: " II", 3: " III", 4: " IV"}

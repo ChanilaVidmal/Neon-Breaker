@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 
+from .modes import DEFAULT_MODE, mode_speed_for_level
 from .version import VERSION as VERSION
 
 # ---------------------------------------------------------------------------
@@ -138,7 +139,6 @@ class State(StrEnum):
     GAME_OVER = "game_over"
 
 
-def ball_speed_for_level(level: int) -> float:
-    """Base ball speed for a 1-based level number."""
-    level = max(1, int(level))
-    return min(BALL_BASE_SPEED + BALL_SPEED_STEP * (level - 1), BALL_MAX_BASE_SPEED)
+def ball_speed_for_level(level: int, mode: str = DEFAULT_MODE) -> float:
+    """Base ball speed for a 1-based level number and difficulty mode."""
+    return mode_speed_for_level(level, mode)

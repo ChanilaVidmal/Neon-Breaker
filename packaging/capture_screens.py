@@ -21,56 +21,93 @@ if str(ROOT) not in sys.path:
 
 import pygame  # noqa: E402
 
-from neon_breaker.config import (  # noqa: E402
-    HEIGHT,
-    PADDLE_EXPANDED_WIDTH,
-    WIDTH,
-    State,
-)
+from neon_breaker.config import HEIGHT, WIDTH, State  # noqa: E402
 from neon_breaker.entities import Ball, FloatingText, PowerUp  # noqa: E402
 from neon_breaker.game import Game  # noqa: E402
 from neon_breaker.levels import build_level  # noqa: E402
 
+DEMO_SCORES = {
+    "casual": [
+        ("ACE", 31400, 10),
+        ("LOU", 22750, 9),
+        ("KAI", 16320, 7),
+        ("RIO", 11480, 6),
+        ("MIA", 7250, 5),
+    ],
+    "standard": [
+        ("ACE", 24800, 5),
+        ("ZED", 18650, 4),
+        ("KAI", 12340, 3),
+        ("RIO", 9350, 2),
+        ("MIA", 6120, 2),
+    ],
+    "hard": [
+        ("VEX", 42600, 10),
+        ("ZED", 29850, 9),
+        ("NYX", 21340, 8),
+        ("KAI", 15720, 6),
+        ("ORB", 9980, 5),
+    ],
+}
 
-def stage_gameplay(game: Game) -> None:
+DEAD_CELLS_LEVEL2 = {
+    (0, 0),
+    (0, 1),
+    (0, 2),
+    (1, 3),
+    (2, 4),
+    (2, 5),
+    (2, 7),
+    (3, 2),
+    (3, 9),
+    (4, 10),
+    (5, 1),
+    (5, 6),
+    (5, 7),
+    (6, 2),
+}
+DAMAGED_CELLS_LEVEL2 = {(2, 6), (2, 9), (4, 0), (5, 4)}
+
+
+def stage_gameplay(
+    game: Game,
+    *,
+    mode: str = "standard",
+    level: int = 2,
+    score: int = 12850,
+    combo: int = 4,
+    best_combo: int = 5,
+    wide: float = 7.4,
+    slow: float = 5.2,
+) -> None:
     """Set up a visually rich mid-run snapshot using real game objects."""
+    game.mode = mode
     game.start_new_game()
     game.banner_timer = 0.0
-    game.level = 2
-    game.bricks = build_level(2)
-    game.score = 12850
-    game.lives = 3
-    game.combo = 4
-    game.best_combo = 5
+    game.level = level
+    game.bricks = build_level(level)
+    game.score = score
+    game.combo = combo
+    game.best_combo = max(best_combo, combo)
 
     game.paddle.move_to(432)
-    game.paddle.set_width(PADDLE_EXPANDED_WIDTH)
-    game.effects["wide"] = 7.4
-    game.effects["slow"] = 5.2
+    game.paddle.set_width(game.rules.paddle_expanded_width)
+    game.effects["wide"] = wide
+    game.effects["slow"] = slow
 
-    dead_cells = {
-        (0, 0),
-        (0, 1),
-        (0, 2),
-        (1, 3),
-        (2, 4),
-        (2, 5),
-        (2, 7),
-        (3, 2),
-        (3, 9),
-        (4, 10),
-        (5, 1),
-        (5, 6),
-        (5, 7),
-        (6, 2),
-    }
-    damaged_cells = {(2, 6), (2, 9), (4, 0), (5, 4)}
-    for brick in game.bricks:
-        cell = (brick.row, brick.col)
-        if cell in dead_cells:
-            brick.alive = False
-        elif cell in damaged_cells and brick.max_hp > 1:
-            brick.hp = brick.max_hp - 1
+    if level == 2:
+        for brick in game.bricks:
+            cell = (brick.row, brick.col)
+            if cell in DEAD_CELLS_LEVEL2:
+                brick.alive = False
+            elif cell in DAMAGED_CELLS_LEVEL2 and brick.max_hp > 1:
+                brick.hp = brick.max_hp - 1
+    else:
+        for index, brick in enumerate(game.bricks):
+            if index % 6 == 2 or index % 13 == 0:
+                brick.alive = False
+            elif brick.max_hp > 1 and index % 5 == 3:
+                brick.hp = max(1, brick.max_hp - 1)
 
     game.balls = [
         Ball(312, 470, -150, -392, stuck=False),
@@ -108,6 +145,10 @@ def capture(game: Game, screen: pygame.Surface, out_dir: Path, name: str) -> Non
     print(f"wrote {path} ({screen.get_width()}x{screen.get_height()})")
 
 
+def click_key(keycode: int) -> pygame.event.Event:
+    return pygame.event.Event(pygame.KEYDOWN, key=keycode, unicode="", mod=0)
+
+
 def main() -> None:
     out_dir = ROOT / "screenshots"
     out_dir.mkdir(exist_ok=True)
@@ -128,14 +169,9 @@ def main() -> None:
                 seed=7,
             )
 
-            for initials, score, level in (
-                ("ACE", 24800, 5),
-                ("ZED", 18650, 4),
-                ("KAI", 12340, 3),
-                ("RIO", 9350, 2),
-                ("MIA", 6120, 2),
-            ):
-                game.leaderboard.add(initials, score, level)
+            for mode, rows in DEMO_SCORES.items():
+                for initials, score, level in rows:
+                    game.leaderboard.add(initials, score, level, mode)
             game.enter_title()
 
             for _ in range(30):
@@ -143,17 +179,46 @@ def main() -> None:
             capture(game, screen, out_dir, "title.png")
 
             game.open_settings()
-            game.handle_event(
-                pygame.event.Event(pygame.KEYDOWN, key=pygame.K_DOWN, unicode="", mod=0)
-            )
-            game.handle_event(
-                pygame.event.Event(pygame.KEYDOWN, key=pygame.K_LEFT, unicode="", mod=0)
-            )
+            game.handle_event(click_key(pygame.K_DOWN))
+            game.handle_event(click_key(pygame.K_LEFT))
             for _ in range(4):
                 game.update(1.0 / 60.0)
             capture(game, screen, out_dir, "settings.png")
             game.close_settings()
             assert not game.settings_open
+
+            for mode, filename in (("casual", "title_casual.png"), ("hard", "title_hard.png")):
+                game.set_mode(mode)
+                for _ in range(18):
+                    game.update(1.0 / 60.0)
+                capture(game, screen, out_dir, filename)
+            game.set_mode("standard")
+
+            stage_gameplay(
+                game,
+                mode="casual",
+                level=7,
+                score=18450,
+                combo=3,
+                best_combo=5,
+                wide=8.1,
+                slow=5.6,
+            )
+            assert game.state == State.PLAYING and game.lives == 4
+            capture(game, screen, out_dir, "gameplay_casual.png")
+
+            stage_gameplay(
+                game,
+                mode="hard",
+                level=10,
+                score=28750,
+                combo=6,
+                best_combo=7,
+                wide=6.2,
+                slow=4.4,
+            )
+            assert game.state == State.PLAYING and game.lives == 2
+            capture(game, screen, out_dir, "gameplay_hard.png")
 
             stage_gameplay(game)
             assert game.state == State.PLAYING
@@ -166,6 +231,7 @@ def main() -> None:
             capture(game, screen, out_dir, "level_clear.png")
 
             # High-score initials entry, then the saved leaderboard.
+            game.mode = "standard"
             game.start_new_game()
             game.score = 18340
             game.level = 4

@@ -79,11 +79,16 @@ def test_add_sorts_persists_and_reloads(tmp_path):
     assert sorted(item.name for item in path.parent.iterdir()) == ["scores.json"]
 
     saved = json.loads(path.read_text(encoding="utf-8"))
-    assert saved == board.entries
+    assert saved == {
+        "version": 2,
+        "boards": {"casual": [], "standard": board.entries, "hard": []},
+    }
 
     reloaded = Leaderboard(path)
     assert reloaded.entries == board.entries
     assert reloaded.high_score == 300
+    assert reloaded.entries_for("casual") == []
+    assert reloaded.entries_for("hard") == []
 
 
 def test_short_initials_are_padded_and_survive_reload(tmp_path):
@@ -116,6 +121,117 @@ def test_leaderboard_caps_at_five_and_rejects_low_or_tied_scores(tmp_path):
     assert [entry["score"] for entry in board.entries] == [500, 400, 300, 250, 200]
     assert board.entries[3] == {"initials": "SIX", "score": 250, "level": 4}
     assert Leaderboard(path).entries == board.entries
+
+
+def test_per_mode_boards_are_isolated_and_persist(tmp_path):
+    path = tmp_path / "scores.json"
+    board = Leaderboard(path)
+    assert board.add("ace", 100, 2, "casual") == 1
+    assert board.add("zed", 900, 5, "hard") == 1
+    assert board.add("kai", 500, 3) == 1  # standard by default
+    assert board.add("lou", 120, 2, "casual") == 1
+    assert board.add("max", 800, 4, "hard") == 2
+    assert board.add("ned", 80, 1, "hard") == 3
+
+    assert [entry["initials"] for entry in board.entries_for("casual")] == ["LOU", "ACE"]
+    assert [entry["initials"] for entry in board.entries_for("standard")] == ["KAI"]
+    assert [entry["initials"] for entry in board.entries_for("hard")] == ["ZED", "MAX", "NED"]
+    assert board.high_score_for("casual") == 120
+    assert board.high_score_for("hard") == 900
+    assert board.high_score == 500
+
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["version"] == 2
+    assert set(saved["boards"]) == {"casual", "standard", "hard"}
+    assert saved["boards"]["casual"] == board.entries_for("casual")
+    assert saved["boards"]["standard"] == board.entries_for("standard")
+    assert saved["boards"]["hard"] == board.entries_for("hard")
+
+    reloaded = Leaderboard(path)
+    for mode in ("casual", "standard", "hard"):
+        assert reloaded.entries_for(mode) == board.entries_for(mode)
+    assert reloaded.high_score_for("hard") == 900
+
+
+def test_legacy_list_migrates_into_standard_board(tmp_path):
+    path = tmp_path / "scores.json"
+    legacy = [
+        {"initials": "ACE", "score": 24800, "level": 5},
+        {"initials": "ZED", "score": 18650, "level": 4},
+        {"initials": "KAI", "score": 12340, "level": 3},
+        {"initials": "RIO", "score": 9350, "level": 2},
+        {"initials": "MIA", "score": 6120, "level": 2},
+        {"initials": "LOW", "score": 50, "level": 1},
+    ]
+    path.write_text(json.dumps(legacy), encoding="utf-8")
+
+    board = Leaderboard(path)
+    assert [entry["initials"] for entry in board.entries] == ["ACE", "ZED", "KAI", "RIO", "MIA"]
+    assert board.entries_for("casual") == []
+    assert board.entries_for("hard") == []
+    assert board.high_score == 24800
+    assert board.qualifies(100, "casual")
+    assert not board.qualifies(50, "standard")
+
+    assert board.add("new", 300, 2, "casual") == 1
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["version"] == 2
+    assert [entry["initials"] for entry in saved["boards"]["standard"]] == [
+        "ACE",
+        "ZED",
+        "KAI",
+        "RIO",
+        "MIA",
+    ]
+    assert saved["boards"]["casual"] == [{"initials": "NEW", "score": 300, "level": 2}]
+    assert saved["boards"]["hard"] == []
+
+
+def test_new_format_tolerates_bad_boards_and_unknown_modes(tmp_path):
+    path = tmp_path / "scores.json"
+    path.write_text(
+        json.dumps(
+            {
+                "version": 2,
+                "boards": {
+                    "casual": "not a list",
+                    "standard": [{"initials": "ace", "score": 420, "level": 2}],
+                    "hard": None,
+                    "nightmare": [{"initials": "bug", "score": 999, "level": 9}],
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    board = Leaderboard(path)
+    assert board.entries_for("casual") == []
+    assert board.entries_for("standard") == [{"initials": "ACE", "score": 420, "level": 2}]
+    assert board.entries_for("hard") == []
+    assert "nightmare" not in board.boards
+
+    # Unknown mode names fall back to standard on add and lookup.
+    assert board.add("xyz", 1000, 3, "nightmare") == 1
+    assert [entry["initials"] for entry in board.entries_for("standard")] == ["XYZ", "ACE"]
+    assert board.add("bad", 0, 1, "casual") is None
+    assert board.qualifies(-5, "hard") is False
+
+
+def test_per_mode_ties_and_caps_do_not_leak(tmp_path):
+    path = tmp_path / "scores.json"
+    board = Leaderboard(path)
+    for index in range(5):
+        assert board.add("cac", 100 + index * 100, 1, "casual") == 1
+        assert board.add("hrd", 200 + index * 100, 1, "hard") == 1
+    assert len(board.entries_for("casual")) == 5
+    assert len(board.entries_for("hard")) == 5
+    assert board.entries_for("standard") == []
+    assert board.add("tie", 100, 1, "casual") is None
+    assert board.add("tie", 200, 1, "hard") is None
+    assert board.add("six", 150, 2, "casual") == 5
+    assert board.add("six", 250, 2, "hard") == 5
+    assert [entry["score"] for entry in board.entries_for("casual")] == [500, 400, 300, 200, 150]
+    assert [entry["score"] for entry in board.entries_for("hard")] == [600, 500, 400, 300, 250]
+    assert board.entries_for("standard") == []
 
 
 def test_corrupt_file_falls_back_and_recovers(tmp_path):

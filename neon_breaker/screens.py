@@ -15,6 +15,7 @@ from .config import (
     WIDTH,
 )
 from .levels import level_name
+from .modes import MODE_ORDER, mode_rules
 
 SETTING_ROWS = ("music", "sfx", "sound", "fullscreen", "shake")
 SETTING_LABELS = {
@@ -24,6 +25,29 @@ SETTING_LABELS = {
     "fullscreen": "FULLSCREEN",
     "shake": "SCREEN SHAKE",
 }
+MODE_TAB_WIDTH = 140
+MODE_TAB_HEIGHT = 32
+MODE_TAB_GAP = 12
+MODE_TAB_Y = 290
+MODE_TAB_COLORS = {"casual": "lime", "standard": "cyan", "hard": "pink"}
+
+
+def mode_tab_rects() -> list[tuple[str, pygame.Rect]]:
+    """Return ``(mode, rect)`` for the three difficulty tabs on the title screen."""
+    total = len(MODE_ORDER) * MODE_TAB_WIDTH + (len(MODE_ORDER) - 1) * MODE_TAB_GAP
+    start_x = (WIDTH - total) // 2
+    return [
+        (
+            mode,
+            pygame.Rect(
+                start_x + index * (MODE_TAB_WIDTH + MODE_TAB_GAP),
+                MODE_TAB_Y,
+                MODE_TAB_WIDTH,
+                MODE_TAB_HEIGHT,
+            ),
+        )
+        for index, mode in enumerate(MODE_ORDER)
+    ]
 
 
 class ScreensMixin:
@@ -57,7 +81,7 @@ class ScreensMixin:
             "NEON",
             title_font,
             "white",
-            (WIDTH / 2, 125),
+            (WIDTH / 2, 118),
             anchor="center",
             glow="cyan",
             glow_radius=6,
@@ -67,7 +91,7 @@ class ScreensMixin:
             "BREAKER",
             breaker_font,
             "white",
-            (WIDTH / 2, 213),
+            (WIDTH / 2, 201),
             anchor="center",
             glow="magenta",
             glow_radius=6,
@@ -79,14 +103,32 @@ class ScreensMixin:
             "BREAK THE GRID.  CHASE THE GLOW.",
             tagline_font,
             "silver",
-            (WIDTH / 2, 277),
+            (WIDTH / 2, 262),
             anchor="center",
         )
-        line_y = 277
+        line_y = 262
         pygame.draw.line(scene, (26, 84, 108), (238, line_y), (286, line_y), 2)
         pygame.draw.line(scene, (104, 30, 78), (674, line_y), (722, line_y), 2)
         pygame.draw.circle(scene, art.color_rgb("cyan"), (296, line_y), 2)
         pygame.draw.circle(scene, art.color_rgb("magenta"), (664, line_y), 2)
+
+        art.draw_text(
+            scene,
+            "DIFFICULTY",
+            art.get_font(10, "mono"),
+            "muted",
+            (WIDTH / 2, 281),
+            anchor="center",
+        )
+        self._draw_mode_tabs(scene)
+        art.draw_text(
+            scene,
+            "A / D  /  ARROWS  /  D-PAD TO CHANGE MODE",
+            art.get_font(10, "mono", False),
+            "muted",
+            (WIDTH / 2, 335),
+            anchor="center",
+        )
 
         pulse = 0.5 + 0.5 * math.sin(t * 4.2)
         prompt_font = art.get_font(24, "display")
@@ -96,7 +138,7 @@ class ScreensMixin:
             "PRESS ENTER OR CLICK TO START",
             prompt_font,
             prompt_color,
-            (WIDTH / 2, 345),
+            (WIDTH / 2, 359),
             anchor="center",
             glow="yellow",
             glow_radius=3,
@@ -142,7 +184,7 @@ class ScreensMixin:
         art.draw_panel(scene, right_panel, "magenta", fill_alpha=200, border_alpha=150, radius=16)
         art.draw_text(
             scene,
-            "HALL OF FAME",
+            f"HALL OF FAME  /  {self.rules.label}",
             art.get_font(14, "mono"),
             "magenta",
             (520, 424),
@@ -160,6 +202,38 @@ class ScreensMixin:
             (WIDTH / 2, 692),
             anchor="center",
         )
+
+    def _draw_mode_tabs(self, scene: pygame.Surface) -> None:
+        font = art.get_font(14, "mono")
+        for mode, rect in mode_tab_rects():
+            selected = mode == self.mode
+            border = MODE_TAB_COLORS.get(mode, "cyan")
+            if selected:
+                panel = art.get_panel_surface(
+                    rect.width, rect.height, border, 230, 220, 10
+                )
+                scene.blit(panel, rect.topleft)
+                art.draw_text(
+                    scene,
+                    mode_rules(mode).label,
+                    font,
+                    "white",
+                    rect.center,
+                    anchor="center",
+                    glow=border,
+                    glow_radius=1,
+                )
+            else:
+                panel = art.get_panel_surface(rect.width, rect.height, "dim", 140, 120, 10)
+                scene.blit(panel, rect.topleft)
+                art.draw_text(
+                    scene,
+                    mode_rules(mode).label,
+                    font,
+                    "muted",
+                    rect.center,
+                    anchor="center",
+                )
 
     def _rank_color(self, index: int) -> str:
         if index == 0:
@@ -179,7 +253,7 @@ class ScreensMixin:
         compact: bool,
         highlight_index: int | None = None,
     ) -> None:
-        entries = self.leaderboard.entries
+        entries = self.leaderboard.entries_for(self.mode)
         if not entries:
             if compact:
                 art.draw_text(
@@ -504,7 +578,7 @@ class ScreensMixin:
         )
         art.draw_text(
             scene,
-            f"LEVEL {self.level:02d}  /  BEST COMBO x{min(self.best_combo, MAX_COMBO_MULTIPLIER)}",
+            f"{self.rules.label}  /  LEVEL {self.level:02d}  /  BEST COMBO x{min(self.best_combo, MAX_COMBO_MULTIPLIER)}",
             art.get_font(13, "mono"),
             "muted",
             (WIDTH / 2, 254),
@@ -538,7 +612,9 @@ class ScreensMixin:
             )
 
         highlight = None
-        if self.saved_rank is not None and 1 <= self.saved_rank <= len(self.leaderboard.entries):
+        if self.saved_rank is not None and 1 <= self.saved_rank <= len(
+            self.leaderboard.entries_for(self.mode)
+        ):
             highlight = self.saved_rank - 1
         self._draw_leaderboard_rows(scene, 336, 36, compact=False, highlight_index=highlight)
 
@@ -643,7 +719,7 @@ class ScreensMixin:
             anchor="center",
         )
 
-        entries = self.leaderboard.entries
+        entries = self.leaderboard.entries_for(self.mode)
         if not entries:
             art.draw_text(
                 scene,

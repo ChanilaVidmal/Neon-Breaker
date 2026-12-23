@@ -28,19 +28,14 @@ from .config import (
     MAX_BALLS,
     MAX_BOUNCE_ANGLE_DEG,
     MAX_COMBO_MULTIPLIER,
-    MAX_LIVES,
     MIN_VERTICAL_FACTOR,
     MULTIBALL_MAX_ANGLE_DEG,
     MULTIBALL_OFFSETS,
     PADDLE_ENGLISH,
-    PADDLE_EXPANDED_WIDTH,
-    PADDLE_WIDTH,
-    POWERUP_CHANCE,
     POWERUP_INFO,
     POWERUP_SIZE,
     POWERUP_WEIGHTS,
     SLOW_FACTOR,
-    STARTING_LIVES,
     TOAST_DURATION,
     TRAIL_LENGTH,
     WIDTH,
@@ -50,10 +45,11 @@ from .config import (
 from .entities import Ball, Brick, FloatingText, Paddle, Particle, PowerUp
 from .input import Gamepad, button_action, clamp_stick, hat_direction
 from .levels import build_level
+from .modes import MODE_ORDER, ModeRules, mode_rules, normalize_mode
 from .physics import circle_rect_collision
 from .render import RenderMixin
 from .scores import Leaderboard, sanitize_initials
-from .screens import SETTING_ROWS, ScreensMixin
+from .screens import SETTING_ROWS, ScreensMixin, mode_tab_rects
 from .settings import Settings
 
 MAX_DT = 0.05
@@ -87,6 +83,7 @@ class Game(RenderMixin, ScreensMixin):
             Path(settings_path) if settings_path is not None else paths.settings_path()
         )
         self.settings = Settings.load(self.settings_path)
+        self.mode = normalize_mode(self.settings.last_mode)
         self.screen: pygame.Surface
         if screen is None:
             self._apply_display_mode()
@@ -130,7 +127,7 @@ class Game(RenderMixin, ScreensMixin):
         self.particles: list[Particle] = []
         self.floaters: list[FloatingText] = []
         self.score = 0
-        self.lives = STARTING_LIVES
+        self.lives = self.rules.starting_lives
         self.level = 1
         self.combo = 0
         self.best_combo = 0
@@ -168,6 +165,10 @@ class Game(RenderMixin, ScreensMixin):
     def _save_settings(self) -> bool:
         return self.settings.save(self.settings_path)
 
+    @property
+    def rules(self) -> ModeRules:
+        return mode_rules(self.mode)
+
     # ------------------------------------------------------------------
     # State transitions
     # ------------------------------------------------------------------
@@ -179,7 +180,7 @@ class Game(RenderMixin, ScreensMixin):
         self.powerups = []
         self.particles = []
         self.floaters = []
-        self.paddle.reset(PADDLE_WIDTH)
+        self.paddle.reset(self.rules.paddle_width)
         self.effects = {"wide": 0.0, "slow": 0.0}
         self.shake_time = 0.0
         self.shake_duration = 0.0
@@ -195,12 +196,12 @@ class Game(RenderMixin, ScreensMixin):
 
     def start_new_game(self) -> None:
         self.score = 0
-        self.lives = STARTING_LIVES
+        self.lives = self.rules.starting_lives
         self.level = 1
         self.combo = 0
         self.best_combo = 0
         self.effects = {"wide": 0.0, "slow": 0.0}
-        self.paddle.reset(PADDLE_WIDTH)
+        self.paddle.reset(self.rules.paddle_width)
         self.powerups = []
         self.particles = []
         self.floaters = []
@@ -265,7 +266,7 @@ class Game(RenderMixin, ScreensMixin):
             return
         self.level += 1
         self.effects = {"wide": 0.0, "slow": 0.0}
-        self.paddle.set_width(PADDLE_WIDTH)
+        self.paddle.set_width(self.rules.paddle_width)
         self.paddle.vx = 0.0
         self.powerups = []
         self.particles = []
@@ -295,7 +296,7 @@ class Game(RenderMixin, ScreensMixin):
                 self.paddle.move_to(self.mouse_x)
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             if not self.settings_open:
-                self._handle_click()
+                self._handle_click(event.pos)
         elif event.type == pygame.JOYBUTTONDOWN:
             self._handle_joy_button(event.button)
         elif event.type == pygame.JOYHATMOTION:
@@ -337,7 +338,8 @@ class Game(RenderMixin, ScreensMixin):
             elif dx:
                 self._adjust_setting(dx)
         elif self.state == State.TITLE:
-            pass
+            if dx:
+                self.cycle_mode(dx)
         elif self.state == State.GAME_OVER and not self.entry_active:
             pass
 
@@ -393,7 +395,11 @@ class Game(RenderMixin, ScreensMixin):
             return
 
         if self.state == State.TITLE:
-            if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+            if event.key in (pygame.K_a, pygame.K_LEFT):
+                self.cycle_mode(-1)
+            elif event.key in (pygame.K_d, pygame.K_RIGHT):
+                self.cycle_mode(1)
+            elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
                 self.start_new_game()
             elif event.key == pygame.K_s:
                 self.open_settings()
@@ -423,6 +429,25 @@ class Game(RenderMixin, ScreensMixin):
                 self.start_new_game()
             elif event.key in (pygame.K_ESCAPE, pygame.K_t):
                 self.enter_title()
+
+    def set_mode(self, mode: object) -> bool:
+        if self.state != State.TITLE or self.settings_open:
+            return False
+        normalized = normalize_mode(mode)
+        if normalized == self.mode:
+            return False
+        self.mode = normalized
+        self.settings.last_mode = normalized
+        self._save_settings()
+        self.paddle.reset(self.rules.paddle_width)
+        self.audio.play("ui")
+        return True
+
+    def cycle_mode(self, direction: int) -> bool:
+        if self.state != State.TITLE or self.settings_open or direction == 0:
+            return False
+        index = (MODE_ORDER.index(self.mode) + (1 if direction > 0 else -1)) % len(MODE_ORDER)
+        return self.set_mode(MODE_ORDER[index])
 
     def open_settings(self) -> None:
         if self.settings_open or self.state not in (State.TITLE, State.PAUSED):
@@ -521,8 +546,13 @@ class Game(RenderMixin, ScreensMixin):
             if len(self.initials) == INITIALS_LENGTH:
                 self._submit_score()
 
-    def _handle_click(self) -> None:
+    def _handle_click(self, pos: tuple[int, int] | None = None) -> None:
         if self.state == State.TITLE:
+            if pos is not None:
+                for tab_mode, rect in mode_tab_rects():
+                    if rect.collidepoint(pos):
+                        self.set_mode(tab_mode)
+                        return
             self.start_new_game()
         elif self.state == State.PLAYING:
             self._launch_stuck_balls()
@@ -537,7 +567,7 @@ class Game(RenderMixin, ScreensMixin):
         clean = sanitize_initials(self.initials)
         if len(clean) != INITIALS_LENGTH:
             return
-        rank = self.leaderboard.add(clean, self.score, self.level)
+        rank = self.leaderboard.add(clean, self.score, self.level, self.mode)
         self.entry_active = False
         self.saved_rank = rank
         self.saved_initials = clean
@@ -594,7 +624,7 @@ class Game(RenderMixin, ScreensMixin):
         return sum(1 for brick in self.bricks if brick.alive)
 
     def current_ball_speed(self) -> float:
-        speed = ball_speed_for_level(self.level)
+        speed = ball_speed_for_level(self.level, self.mode)
         if self.effects["slow"] > 0.0:
             speed *= SLOW_FACTOR
         return speed
@@ -612,7 +642,7 @@ class Game(RenderMixin, ScreensMixin):
         if self.effects["wide"] > 0.0:
             self.effects["wide"] = max(0.0, self.effects["wide"] - dt)
             if self.effects["wide"] == 0.0:
-                self.paddle.set_width(PADDLE_WIDTH)
+                self.paddle.set_width(self.rules.paddle_width)
         if self.effects["slow"] > 0.0:
             self.effects["slow"] = max(0.0, self.effects["slow"] - dt)
             if self.effects["slow"] == 0.0:
@@ -875,7 +905,7 @@ class Game(RenderMixin, ScreensMixin):
             self._spawn_brick_shards(brick)
             self.audio.play("break")
             self.add_shake(3.2 if brick.max_hp > 1 else 2.0, 0.15)
-            if remaining > 0 and self.rng.random() < POWERUP_CHANCE:
+            if remaining > 0 and self.rng.random() < self.rules.powerup_chance:
                 self._spawn_powerup(center_x, center_y)
             if remaining == 0:
                 self._complete_level()
@@ -900,7 +930,7 @@ class Game(RenderMixin, ScreensMixin):
 
         if kind == "wide":
             self.effects["wide"] = EFFECT_DURATION
-            self.paddle.set_width(PADDLE_EXPANDED_WIDTH)
+            self.paddle.set_width(self.rules.paddle_expanded_width)
             self.audio.play("powerup")
         elif kind == "slow":
             self.effects["slow"] = EFFECT_DURATION
@@ -913,7 +943,7 @@ class Game(RenderMixin, ScreensMixin):
                 label = "MULTIBALL MAX +250"
             self.audio.play("powerup")
         elif kind == "life":
-            if self.lives < MAX_LIVES:
+            if self.lives < self.rules.max_lives:
                 self.lives += 1
                 label = "+1 LIFE"
             else:
@@ -993,7 +1023,7 @@ class Game(RenderMixin, ScreensMixin):
 
         self.powerups = []
         self.effects = {"wide": 0.0, "slow": 0.0}
-        self.paddle.set_width(PADDLE_WIDTH)
+        self.paddle.set_width(self.rules.paddle_width)
         self.paddle.vx = 0.0
         self._spawn_stuck_ball()
 
@@ -1002,7 +1032,7 @@ class Game(RenderMixin, ScreensMixin):
         self.state_time = 0.0
         self.paddle.vx = 0.0
         self.audio.play("game_over")
-        self.entry_active = self.leaderboard.qualifies(self.score)
+        self.entry_active = self.leaderboard.qualifies(self.score, self.mode)
         self.initials = ""
         self.saved_rank = None
         self.saved_initials = ""

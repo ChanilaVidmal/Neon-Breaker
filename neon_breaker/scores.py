@@ -1,4 +1,4 @@
-"""Persistent local top-five leaderboard for Neon Breaker."""
+"""Persistent local top-five leaderboards for Neon Breaker."""
 
 from __future__ import annotations
 
@@ -8,8 +8,10 @@ from pathlib import Path
 
 from . import paths
 from .config import INITIALS_LENGTH, LEADERBOARD_SIZE
+from .modes import DEFAULT_MODE, MODE_ORDER, normalize_mode
 
 _VALID_INITIALS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
+SCORES_VERSION = 2
 
 
 def default_scores_path() -> Path:
@@ -38,7 +40,7 @@ def normalize_initials(initials: str, fallback: str = "") -> str:
 
 
 def _validated_entries(raw: object) -> list[dict[str, object]]:
-    """Return clean, sorted entries from arbitrary decoded JSON."""
+    """Return clean, sorted entries from an arbitrary decoded JSON value."""
     if not isinstance(raw, list):
         return []
 
@@ -66,64 +68,104 @@ def _validated_entries(raw: object) -> list[dict[str, object]]:
 
 
 class Leaderboard:
-    """Top-N score table stored in a JSON file."""
+    """Top-N score tables per difficulty mode stored in a JSON file."""
 
-    def __init__(self, path: str | os.PathLike[str] | None = None, size: int = LEADERBOARD_SIZE) -> None:
+    def __init__(
+        self, path: str | os.PathLike[str] | None = None, size: int = LEADERBOARD_SIZE
+    ) -> None:
         self.path = Path(path) if path is not None else default_scores_path()
         self.size = max(1, int(size))
-        self.entries: list[dict[str, object]] = []
+        self.boards: dict[str, list[dict[str, object]]] = {
+            mode: [] for mode in MODE_ORDER
+        }
         self.load()
 
+    @property
+    def entries(self) -> list[dict[str, object]]:
+        """Standard-mode board, kept as a convenience alias."""
+        return self.boards[DEFAULT_MODE]
+
+    def entries_for(self, mode: object = DEFAULT_MODE) -> list[dict[str, object]]:
+        return self.boards[normalize_mode(mode)]
+
     def load(self) -> None:
+        empty: dict[str, list[dict[str, object]]] = {mode: [] for mode in MODE_ORDER}
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError, TypeError):
-            self.entries = []
+            self.boards = empty
             return
-        self.entries = _validated_entries(raw)[: self.size]
+
+        if isinstance(raw, list):
+            # Version 1 stored a bare list for the single standard mode.
+            empty[DEFAULT_MODE] = _validated_entries(raw)[: self.size]
+            self.boards = empty
+            return
+
+        boards_raw = raw.get("boards") if isinstance(raw, dict) else None
+        if isinstance(boards_raw, dict):
+            for mode in MODE_ORDER:
+                empty[mode] = _validated_entries(boards_raw.get(mode))[: self.size]
+        self.boards = empty
 
     def save(self) -> bool:
-        """Atomically write the table. Returns False on filesystem errors."""
+        """Atomically write all boards. Returns False on filesystem errors."""
+        payload = {"version": SCORES_VERSION, "boards": self.boards}
+        temp_path = self.path.with_name(self.path.name + ".tmp")
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            temp_path = self.path.with_name(self.path.name + ".tmp")
-            temp_path.write_text(
-                json.dumps(self.entries, indent=2) + "\n", encoding="utf-8"
-            )
+            temp_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
             os.replace(temp_path, self.path)
             return True
         except OSError:
+            try:
+                temp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
             return False
 
     @property
     def high_score(self) -> int:
-        return int(self.entries[0]["score"]) if self.entries else 0  # type: ignore[arg-type]
+        return self.high_score_for(DEFAULT_MODE)
 
-    def qualifies(self, score: int) -> bool:
-        """True when a positive score belongs in the table."""
+    def high_score_for(self, mode: object = DEFAULT_MODE) -> int:
+        entries = self.entries_for(mode)
+        return int(entries[0]["score"]) if entries else 0  # type: ignore[arg-type]
+
+    def qualifies(self, score: int, mode: object = DEFAULT_MODE) -> bool:
+        """True when a positive score belongs in that mode's table."""
         if score <= 0:
             return False
-        if len(self.entries) < self.size:
+        entries = self.entries_for(mode)
+        if len(entries) < self.size:
             return True
-        return score > int(self.entries[-1]["score"])  # type: ignore[arg-type]
+        return score > int(entries[-1]["score"])  # type: ignore[arg-type]
 
-    def add(self, initials: str, score: int, level: int) -> int | None:
-        """Insert a qualifying score, persist, and return its 1-based rank."""
+    def add(
+        self,
+        initials: str,
+        score: int,
+        level: int,
+        mode: object = DEFAULT_MODE,
+    ) -> int | None:
+        """Insert a qualifying score into one mode, persist, and return its rank."""
+        mode_key = normalize_mode(mode)
         score_int = int(score)
-        if score_int <= 0 or not self.qualifies(score_int):
+        if score_int <= 0 or not self.qualifies(score_int, mode_key):
             return None
 
+        entries = self.boards[mode_key]
         entry: dict[str, object] = {
             "initials": normalize_initials(initials, "AAA"),
             "score": score_int,
             "level": max(1, int(level)),
         }
-        self.entries.append(entry)
-        self.entries.sort(key=lambda item: -int(item["score"]))  # type: ignore[arg-type]
-        self.entries = self.entries[: self.size]
+        entries.append(entry)
+        entries.sort(key=lambda item: -int(item["score"]))  # type: ignore[arg-type]
+        del entries[self.size :]
 
         rank: int | None = None
-        for index, item in enumerate(self.entries):
+        for index, item in enumerate(entries):
             if item is entry:
                 rank = index + 1
                 break

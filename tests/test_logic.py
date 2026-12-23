@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import pygame
 import pytest
@@ -39,6 +40,7 @@ from neon_breaker.config import (
 )
 from neon_breaker.entities import Ball, Brick, Paddle, PowerUp
 from neon_breaker.levels import LAYOUTS, build_level, level_name
+from neon_breaker.modes import mode_rules
 
 
 def make_brick(
@@ -75,6 +77,11 @@ def collide_from_below(game, ball: Ball, brick: Brick) -> Brick | None:
     return game._collide_bricks(ball)
 
 
+def patch_powerup_chance(monkeypatch, chance: float) -> None:
+    rules = replace(mode_rules("standard"), powerup_chance=chance)
+    monkeypatch.setattr("neon_breaker.game.mode_rules", lambda _mode: rules)
+
+
 def force_game_over(game, score: int, level: int = 2, best_combo: int = 3) -> None:
     game.state = State.PLAYING
     game.score = score
@@ -108,10 +115,11 @@ def test_layouts_are_well_formed_and_clearable():
         assert all(ch == "." or ch in BRICK_TYPES for row in rows for ch in row)
         assert any(ch in BRICK_TYPES for row in rows for ch in row)
 
-    expected_counts = [40, 50, 58, 56, 52]
-    assert [len(build_level(level)) for level in range(1, 6)] == expected_counts
+    expected_counts = [40, 50, 58, 56, 52, 50, 52, 48, 58, 46]
+    assert [len(build_level(level)) for level in range(1, 11)] == expected_counts
+    assert len(LAYOUTS) == 10
 
-    for level in range(1, 11):
+    for level in range(1, 16):
         bricks = build_level(level)
         assert len({(brick.row, brick.col) for brick in bricks}) == len(bricks)
         for brick in bricks:
@@ -124,8 +132,9 @@ def test_layouts_are_well_formed_and_clearable():
 
 def test_looped_levels_get_tougher_but_not_unfair():
     first_cycle = {(b.row, b.col): b for b in build_level(1)}
-    second_cycle = {(b.row, b.col): b for b in build_level(6)}
+    second_cycle = {(b.row, b.col): b for b in build_level(11)}
     assert first_cycle.keys() == second_cycle.keys()
+    assert level_name(11) == "Synth Sunrise II"
 
     for cell, base in first_cycle.items():
         harder = second_cycle[cell]
@@ -145,12 +154,26 @@ def test_looped_levels_get_tougher_but_not_unfair():
 
 
 def test_level_names_cover_loops():
-    assert level_name(1) == "Synth Sunrise"
-    assert level_name(5) == "Final Fortress"
-    assert level_name(6) == "Synth Sunrise II"
-    assert level_name(10) == "Final Fortress II"
-    assert level_name(11) == "Synth Sunrise III"
-    assert level_name(16) == "Synth Sunrise IV"
+    names = [
+        level_name(level)
+        for level in range(1, 11)
+    ]
+    assert names == [
+        "Synth Sunrise",
+        "Circuit Board",
+        "Heart of Neon",
+        "Butterfly Effect",
+        "Final Fortress",
+        "Chrome Garden",
+        "Solar Flux",
+        "Prism Maze",
+        "Event Horizon",
+        "Titan Core",
+    ]
+    assert level_name(11) == "Synth Sunrise II"
+    assert level_name(16) == "Chrome Garden II"
+    assert level_name(20) == "Titan Core II"
+    assert level_name(21) == "Synth Sunrise III"
     assert level_name(0) == "Synth Sunrise"
 
 
@@ -353,7 +376,7 @@ def test_paddle_english_is_limited_to_keep_ball_moving_upward(started):
 
 def test_brick_hits_score_combo_and_destruction(started, monkeypatch):
     game = started
-    monkeypatch.setattr("neon_breaker.game.POWERUP_CHANCE", 0.0)
+    patch_powerup_chance(monkeypatch, 0.0)
     tough = make_brick(300, 200, color="gold", hp=2, points=120, kind="T", row=2, col=3)
     dummy = make_brick(500, 200, color="cyan", hp=1, points=50, kind="c", row=2, col=6)
     game.bricks = [tough, dummy]
@@ -415,7 +438,7 @@ def test_combo_multiplier_caps_at_eight(started):
 
 def test_powerup_drop_and_no_drop_on_final_brick(started, monkeypatch):
     game = started
-    monkeypatch.setattr("neon_breaker.game.POWERUP_CHANCE", 1.0)
+    patch_powerup_chance(monkeypatch, 1.0)
     first = make_brick(300, 200, color="cyan", hp=1, points=50, kind="c")
     last = make_brick(500, 200, color="yellow", hp=1, points=70, kind="y")
     game.bricks = [first, last]
@@ -726,7 +749,14 @@ def test_game_over_initials_entry_persists_score(started, tmp_path):
 
     import json
 
-    assert json.loads(scores_path.read_text(encoding="utf-8")) == game.leaderboard.entries
+    assert json.loads(scores_path.read_text(encoding="utf-8")) == {
+        "version": 2,
+        "boards": {
+            "casual": [],
+            "standard": game.leaderboard.entries,
+            "hard": [],
+        },
+    }
 
     # Typing is ignored now; Enter starts a fresh run.
     game.handle_event(key_event(pygame.K_a, "a"))
